@@ -73,4 +73,5 @@ ok "but is not remembered yet" "$(cat "$state/current")" "$W/a clip.mp4"
 "$w" off; ok "off" "$(st "$p")" gone
 "$w" next > /dev/null; pid > /dev/null; ok "next after nothing = first" "$("$w" list | head -1 | cut -f2)" "$("$w" list | sed -n 2p | cut -f2)"
 "$w" off
+"$w" restore > /dev/null; ok "restore with nothing chosen = first still" "$("$w" list | head -1 | cut -f2)" "$W/more/pic.jpg"
 echo "$n checks, $bad failed"; [ $bad = 0 ]

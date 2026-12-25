@@ -93,11 +93,12 @@ thumbs() {
   done
 }
 list() { # for the picker: a header row, then kind · file · thumb · strip (tabs between)
-  local f b
+  local f b t
   printf 'cur\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cur" "${o[frozen]}" "${o[battery]}" "${o[covered]}" "$(if [ -n "$cur" ]; then speed "$cur"; fi)" "$(reason)"
   for f in "${all[@]}"; do
-    b=$cache/$(key "$f")
-    printf '%s\t%s\t%s\t%s\n' "$(kind "$f")" "$f" "$(if [ -f "$b.jpg" ]; then echo "$b.jpg"; fi)" "$(if [ -f "$b.strip.jpg" ]; then echo "$b.strip.jpg"; fi)"
+    b=$cache/$(key "$f"); t=$b.jpg
+    if ! [ -f "$t" ] && [[ $f == "$here/shaders/"* ]]; then t=${f%.glsl}.jpg; fi # shipped ones, for when moderngl is missing
+    printf '%s\t%s\t%s\t%s\n' "$(kind "$f")" "$f" "$(if [ -f "$t" ]; then echo "$t"; fi)" "$(if [ -f "$b.strip.jpg" ]; then echo "$b.strip.jpg"; fi)"
   done
 }
 
@@ -186,7 +187,10 @@ some() { [ ${#all[@]} -gt 0 ] || { echo "wallpick: nothing in ${o[folders]}" >&2
 
 case ${1:-} in
   "") ensure; call toggle "$(focused)" ;;
-  restore) some; [ -f "$cur" ] || cur=${all[0]}; play "$cur" ;;
+  restore) some
+    if ! [ -f "$cur" ]; then # nothing chosen yet: a still needs no extra program
+      cur=${all[0]}; for f in "${all[@]}"; do if [ "$(kind "$f")" = still ]; then cur=$f; break; fi; done
+    fi; play "$cur" ;;
   next) some; i=0; for n in "${!all[@]}"; do if [ "${all[$n]}" = "$cur" ]; then i=$((n + 1)); fi; done; play "${all[$((i % ${#all[@]}))]}" ;;
   random) some; play "${all[$((RANDOM % ${#all[@]}))]}" ;;
   off) if p=$(player); then retire "$p"; fi; rm -f "${run:?}/pid" "${run:?}/playing" "${state:?}/current"; call reread || true ;;

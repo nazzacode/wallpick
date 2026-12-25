@@ -15,6 +15,8 @@ With Nix:
 nix run github:nazzacode/wallpick
 ```
 
+To keep it, add the flake as an input and `wallpick.packages.${system}.default` to your packages. It brings everything it needs.
+
 Without: install [quickshell](https://quickshell.org) and ffmpeg from your distribution, then
 
 ```sh
