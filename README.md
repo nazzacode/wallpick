@@ -2,8 +2,7 @@
 
 A wallpaper picker for Wayland: pictures, videos and shaders on one shelf, one key away.
 
-<!-- demo: a 15 s GIF goes here -->
-![The shelf: a cover-flow row of wallpapers over the desktop](docs/shelf.jpg)
+![Browsing a cover-flow shelf of wallpapers, choosing a live aurora, then another shader](docs/demo.webp)
 
 Works on compositors with layer-shell. Tested on Hyprland 0.56 and sway 1.12. GNOME has no layer-shell, so not there.
 
