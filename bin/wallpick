@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# wallpick · wallpaper picker and player for Wayland compositors with layer-shell. `wallpick help` for the commands.
+# This script owns files and processes; shell/ (Quickshell) draws the picker and the stills, and reports what only it can
+# see (fullscreen windows, unplugged charger, new monitors) back here. Videos: mpvpaper. Shaders: neowall.
+set -euo pipefail
+here=$(dirname "$(dirname "$(realpath "$0")")")
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/wallpick/config
+state=${XDG_STATE_HOME:-$HOME/.local/state}/wallpick # current · settings · speeds · screens
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/wallpick
+run=${XDG_RUNTIME_DIR:?no XDG_RUNTIME_DIR: run this inside your session}/wallpick # pid · flags covered, open · log
+mkdir -p "$state" "$cache" "$run"
+
+# ---- settings: config (yours, never written) ← settings (what the picker's switches write)
+declare -A o=([folders]="$HOME/Pictures/Wallpapers:$HOME/Pictures/wallpapers" [bundled]=1 [layer]=background [prefix]='' [max_ms]=40 [fps]=20
+  [battery]=1 [covered]=1 [frozen]=0)
+load() { # key = value, # comments
+  local k v
+  while IFS='=' read -r k v || [ -n "$k" ]; do
+    k=${k//[[:space:]]/}; v=${v%%[[:space:]]#*}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+    if [[ $k && $k != \#* && -v o[$k] ]]; then o[$k]=$v; fi
+  done < "$1"
+}
+if [ -f "$conf" ]; then load "$conf"; fi
+if [ -f "$state/settings" ]; then load "$state/settings"; fi
+put() { # put <file> <key> <value>: one "key=value" per line
+  local tmp; tmp=$(mktemp "$state/.put.XXXX")
+  { grep -vF -- "$2=" "$1" 2>/dev/null || true; echo "$2=$3"; } > "$tmp"; mv "$tmp" "$1"
+}
+flip() { # flip <key> [on|off]
+  local v; case ${2:-toggle} in on) v=1 ;; off) v=0 ;; *) v=$((1 - o[$1])) ;; esac
+  o[$1]=$v; put "$state/settings" "$1" "$v"
+}
+
+# ---- wallpapers
+kind() { case ${1,,} in *.glsl) echo shader ;; *.png | *.jpg | *.jpeg | *.webp) echo still ;; *.mp4 | *.webm | *.mkv | *.mov) echo video ;; *) return 1 ;; esac; }
+have() { command -v "$1" >/dev/null; }
+scan() {
+  local d dirs; IFS=: read -ra dirs <<< "${o[folders]}"
+  for d in "${dirs[@]}"; do
+    d=${d/#\~/$HOME}
+    if [ -d "$d" ]; then find -L "$d" -maxdepth 3 -type f -not -path '*/.*' \
+      \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.glsl' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) | sort; fi
+  done
+  if [ "${o[bundled]}" = 1 ]; then find "$here/shaders" -name '*.glsl' | sort; fi
+}
+mapfile -t all < <(scan)
+cur=$(cat "$state/current" 2>/dev/null || true)
+if [ -s "$run/playing" ]; then cur=$(cat "$run/playing"); fi # a shader in its first 30 s, see play
+key() { local h; h=$(printf %s "$1" | md5sum); echo "${h:0:16}"; } # cache name: two folders may hold the same file name
+speed() { local v; v=$(grep -F -- "$(key "$1")=" "$state/speeds" 2>/dev/null | tail -1 | cut -d= -f2) || true; echo "${v:-1}"; }
+
+on_battery() { # a mains supply that is offline; none at all = desktop
+  local f offline=1
+  for f in "${WALLPICK_POWER:-/sys/class/power_supply}"/*; do
+    [ "$(cat "$f/type" 2>/dev/null)" = Mains ] || continue
+    [ "$(cat "$f/online" 2>/dev/null)" = 1 ] && return 1
+    offline=0
+  done
+  return $offline
+}
+reason() { # why nothing moves; empty = it moves
+  if [ "${o[frozen]}" = 1 ]; then echo frozen
+  elif [ "${o[battery]}" = 1 ] && on_battery; then echo battery
+  elif [ "${o[covered]}" = 1 ] && [ -e "$run/covered" ]; then echo covered; fi
+}
+
+# ---- thumbnails: <key>.jpg 960×600, <key>.strip.jpg = 4 s of video as an 8×5 sheet the picker plays
+render() { # render <src> <dst> <ffmpeg args…>: only if missing or stale; never leaves half a file
+  local src=$1 dst=$2 tmp; shift 2; tmp=${dst%.jpg}.part.jpg
+  [ "$dst" -nt "$src" ] && return 0
+  if nice -n 19 ffmpeg -nostdin -loglevel error -y "$@" "$tmp"; then mv "$tmp" "$dst"; else rm -f "${tmp:?}"; fi
+}
+fit() { echo "scale=$1:force_original_aspect_ratio=increase,crop=$1"; }
+thumbs() {
+  have ffmpeg || { echo "wallpick: no ffmpeg, no thumbnails" >&2; return 0; }
+  local f t
+  for f in "${all[@]}"; do
+    t=$cache/$(key "$f").jpg
+    case $(kind "$f") in
+      still) render "$f" "$t" -i "$f" -frames:v 1 -vf "$(fit 960:600)" -q:v 3 ;;
+      shader) if ! [ "$t" -nt "$f" ]; then
+          if "$here/bin/wallpick-shader" still "$f" "$t.ppm" 2>/dev/null; then render "$f" "$t" -i "$t.ppm" -q:v 3; fi
+          rm -f "${t:?}.ppm"
+        fi ;;
+      video) render "$f" "$t" -ss 1 -i "$f" -frames:v 1 -vf "$(fit 960:600)" -q:v 3
+        [ -f "$t" ] || render "$f" "$t" -i "$f" -frames:v 1 -vf "$(fit 960:600)" -q:v 3 ;; # shorter than a second
+    esac
+  done
+  for f in "${all[@]}"; do # after all thumbs: the shelf fills first
+    if [ "$(kind "$f")" = video ]; then
+      render "$f" "$cache/$(key "$f").strip.jpg" -stream_loop -1 -t 4 -i "$f" -an -frames:v 1 -q:v 5 -vf "fps=10,$(fit 480:270),tile=8x5"
+    fi
+  done
+}
+list() { # for the picker: a header row, then kind · file · thumb · strip (tabs between)
+  local f b
+  printf 'cur\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cur" "${o[frozen]}" "${o[battery]}" "${o[covered]}" "$(if [ -n "$cur" ]; then speed "$cur"; fi)" "$(reason)"
+  for f in "${all[@]}"; do
+    b=$cache/$(key "$f")
+    printf '%s\t%s\t%s\t%s\n' "$(kind "$f")" "$f" "$(if [ -f "$b.jpg" ]; then echo "$b.jpg"; fi)" "$(if [ -f "$b.strip.jpg" ]; then echo "$b.strip.jpg"; fi)"
+  done
+}
+
+# ---- player: one process group, its id in $run/pid
+player() { # → the running player's group id
+  local p; p=$(cat "$run/pid" 2>/dev/null) || return 1
+  [ -n "$p" ] && tr '\0' ' ' 2>/dev/null < "/proc/$p/cmdline" | grep -E 'mpvpaper|neowall' >/dev/null && echo "$p"
+}
+apply() { # STOP holds the last frame at no cost
+  local p; p=$(player) || return 0
+  if [ -z "$(reason)" ] && ! [ -e "$run/open" ]; then kill -CONT -- "-$p"
+  elif [ $(($(date +%s) - $(stat -c %Y "$run/pid"))) -lt 3 ]; then return 0 # just started: play() calls again once a frame is up
+  else kill -STOP -- "-$p"; fi
+}
+retire() { { kill -CONT -- "-$1"; kill -- "-$1"; sleep 0.5; kill -9 -- "-$1"; } 2>/dev/null || true; }
+reblur() { # Hyprland keeps the blur of the old wallpaper under windows: switching that cache off and on drops it
+  if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || ! have hyprctl; then return 0; fi
+  sleep 2; hyprctl getoption decoration:blur:new_optimizations | grep -E 'true|int: 1' >/dev/null || return 0
+  local v; for v in false true; do hyprctl eval "hl.config({ decoration = { blur = { new_optimizations = $v } } })"; done
+}
+say() { echo "wallpick: $1: $2" >&2; if have notify-send; then notify-send -a wallpick "$1" "$2" 2>/dev/null || true; fi; }
+too_heavy() { # a GPU can't interrupt a long draw: a slow shader freezes the desktop, or crashes it. So measure it small first
+  if [ "${o[max_ms]}" = 0 ]; then return 1; fi
+  local c mp ms; c=$cache/$(key "$1").cost
+  # shellcheck disable=SC2086 # prefix is a command line
+  if ! [ "$c" -nt "$1" ] && ${o[prefix]} "$here/bin/wallpick-shader" cost "$1" > "$c.new" 2> "$run/log"; then mv "$c.new" "$c"; fi
+  if ! [ -s "$c" ]; then
+    if [[ $1 == "$here/shaders/"* ]]; then return 1; fi # the bundled ones are light
+    say "Shader not started" "$(basename "$1"): it does not compile, or python's moderngl is missing, so its cost is unknown. max_ms = 0 skips the check"; return 0
+  fi
+  mp=$(cat "$state/screens" 2>/dev/null || echo 8300) # thousands of pixels over all screens; unknown = one 4K
+  ms=$(($(cat "$c") * mp / 1000000)) # cost = µs per million pixels
+  if [ "$ms" -le "${o[max_ms]}" ]; then return 1; fi
+  say "Shader too heavy" "$(basename "$1"): about $ms ms a frame, the limit is ${o[max_ms]}"
+}
+
+play() {
+  local f=$1 k sp old new='' rd wl
+  k=$(kind "$f") || { echo "wallpick: can't show $f" >&2; exit 1; }
+  sp=$(speed "$f"); old=$(player || true)
+  case $k in
+    video) have mpvpaper || { say "Can't play videos" "mpvpaper is not installed"; exit 1; } ;;
+    shader) have neowall || { say "Can't play shaders" "neowall is not installed"; exit 1; }
+      if too_heavy "$f"; then exit 1; fi ;;
+  esac
+  ensure
+  echo "$f" > "$run/playing"
+  if [ "$k" != shader ]; then echo "$f" > "$state/current"; fi
+  # the new one maps above the old one, then the old one goes: no flash of the bare background
+  # shellcheck disable=SC2086
+  case $k in
+    still) rm -f "${run:?}/pid" ;;
+    video) setsid ${o[prefix]} mpvpaper -l "${o[layer]}" -o "no-audio loop hwdec=auto panscan=1.0 speed=$sp profile=fast" '*' "$f" > "$run/log" 2>&1 & new=$! ;;
+    shader)
+      printf 'default {\n  shader %s\n  shader_speed %s\n  shader_fps %s\n}\n' "$f" "$sp" "${o[fps]}" > "$run/neowall.vibe"
+      # neowall allows one instance per runtime dir → a dir each, so two can overlap
+      find "${run:?}" -mindepth 1 -maxdepth 1 -name "nw.*" -mmin +1 -exec rm -rf {} +
+      rd=$(mktemp -d "${run:?}/nw.XXXX"); wl=${WAYLAND_DISPLAY:-wayland-0}; [[ $wl == /* ]] || wl=$XDG_RUNTIME_DIR/$wl
+      XDG_RUNTIME_DIR=$rd WAYLAND_DISPLAY=$wl setsid ${o[prefix]} neowall -f -c "$run/neowall.vibe" > "$run/log" 2>&1 & new=$!
+      # remembered once it has run for 30 s: one that takes the desktop down must not start again at the next login
+      { sleep 30; if [ "$(player)" = "$new" ]; then echo "$f" > "$state/current"; fi; } >/dev/null 2>&1 & ;;
+  esac
+  if [ -n "$new" ]; then echo "$new" > "$run/pid"; fi
+  { sleep 1.5; if [ -n "$old" ]; then retire "$old"; fi; sleep 2.5; "$0" apply; } >/dev/null 2>&1 &
+  reblur >/dev/null 2>&1 &
+  call reread || true
+  echo "wallpick: $(basename "$f")"
+}
+
+# ---- the shell
+qs_bin=$(command -v quickshell || command -v qs || true)
+call() { "$qs_bin" ipc -p "$here/shell" call wallpick "$@" >/dev/null 2>&1; }
+ensure() { # running, or started hidden
+  [ -n "$qs_bin" ] || { echo "wallpick: quickshell is not installed" >&2; exit 1; }
+  if call ping; then return 0; fi
+  WALLPICK=$(realpath -s "$0") WALLPICK_LAYER=${o[layer]} "$qs_bin" -p "$here/shell" -n -d >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do if call ping; then return 0; fi; sleep 0.2; done
+  echo "wallpick: the picker did not start, see: $qs_bin -p $here/shell" >&2; exit 1
+}
+focused() { # name of the focused screen, if the compositor has a way to ask; empty = first screen
+  { if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then hyprctl activeworkspace -j | sed -n 's/^ *"monitor": "\(.*\)",*$/\1/p'
+    elif [ -n "${SWAYSOCK:-}" ]; then swaymsg -rt get_outputs | tr -d '\n ' | sed 's/{"id"/\n&/g' | sed -n '/"focused":true/s/.*"name":"\([^"]*\)".*/\1/p' | head -1
+    elif [ -n "${NIRI_SOCKET:-}" ]; then niri msg -j focused-output | sed -n 's/.*"name":"\([^"]*\)".*/\1/p'; fi; } 2>/dev/null || true
+}
+some() { [ ${#all[@]} -gt 0 ] || { echo "wallpick: nothing in ${o[folders]}" >&2; exit 1; }; }
+
+case ${1:-} in
+  "") ensure; call toggle "$(focused)" ;;
+  restore) some; [ -f "$cur" ] || cur=${all[-1]}; play "$cur" ;;
+  next) some; i=0; for n in "${!all[@]}"; do if [ "${all[$n]}" = "$cur" ]; then i=$((n + 1)); fi; done; play "${all[$((i % ${#all[@]}))]}" ;;
+  random) some; play "${all[$((RANDOM % ${#all[@]}))]}" ;;
+  off) if p=$(player); then retire "$p"; fi; rm -f "${run:?}/pid" "${run:?}/playing" "${state:?}/current"; call reread || true ;;
+  freeze) flip frozen "${2:-}"; apply; call reread || true ;;
+  battery | covered) flip "$1" "${2:-}"; apply; call reread || true ;;
+  speed) # of the wallpaper on screen, remembered for it
+    [[ ${2:-} =~ ^[0-9]*\.?[0-9]+$ && -n $cur ]] || { echo "wallpick speed <rate>: 1 = as made" >&2; exit 1; }
+    put "$state/speeds" "$(key "$cur")" "$2"; if [ "$(kind "$cur")" != still ]; then play "$cur"; fi ;;
+  list) list ;;
+  thumbs) thumbs ;;
+  apply) apply ;;
+  flag) # from the shell: covered | open, 0 | 1
+    case ${2:-} in covered | open) ;; *) exit 1 ;; esac
+    if [ "${3:-0}" = 1 ]; then touch "$run/$2"; else rm -f "${run:?}/$2"; fi; apply ;;
+  screens) echo "$2" > "$state/screens" ;; # from the shell
+  help | -h | --help) cat <<'H'
+wallpick                 open or close the picker
+wallpick <file>          show this wallpaper
+wallpick restore         last wallpaper again; put this in your autostart
+wallpick next | random   another one
+wallpick off             no wallpaper
+wallpick freeze  [on|off]    hold the picture still
+wallpick battery [on|off]    pause on battery
+wallpick covered [on|off]    pause behind a fullscreen or maximised window
+wallpick speed <rate>    speed of this wallpaper, 1 = as made
+H
+    ;;
+  *) [ -f "$1" ] || { echo "wallpick: no file $1 (see wallpick help)" >&2; exit 1; }; play "$(realpath -s "$1")" ;;
+esac

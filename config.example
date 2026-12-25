@@ -1,0 +1,7 @@
+# ~/.config/wallpick/config · every line is optional; these are the defaults
+folders = ~/Pictures/Wallpapers:~/Pictures/wallpapers
+bundled = 1             # 0: hide the three shaders that come with wallpick
+layer   = background    # bottom: above another program's wallpaper. Stills and videos only
+prefix  =               # command that runs the players, for example nvidia-offload or prime-run
+max_ms  = 40            # a shader slower than this per frame is not started. 0: no check
+fps     = 20            # for shaders
