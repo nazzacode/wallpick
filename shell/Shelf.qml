@@ -41,19 +41,19 @@ PathView {
         PathAttribute { name: "rot"; value: 62 }
         PathAttribute { name: "sc"; value: 0.74 }
         PathAttribute { name: "zz"; value: 50 }
-        PathAttribute { name: "op"; value: 1 }
+        PathAttribute { name: "op"; value: 5 }
         PathLine { x: v.width * 0.5; y: v.cy }
         PathPercent { value: 0.5 }
         PathAttribute { name: "rot"; value: 0 }
         PathAttribute { name: "sc"; value: 1 }
         PathAttribute { name: "zz"; value: 100 }
-        PathAttribute { name: "op"; value: 1 }
+        PathAttribute { name: "op"; value: 5 }
         PathLine { x: v.width * 0.5 + v.cardW * 0.57; y: v.cy }
         PathPercent { value: 0.56 }
         PathAttribute { name: "rot"; value: -62 }
         PathAttribute { name: "sc"; value: 0.74 }
         PathAttribute { name: "zz"; value: 50 }
-        PathAttribute { name: "op"; value: 1 }
+        PathAttribute { name: "op"; value: 5 }
         PathLine { x: v.width + v.cardW * 0.2; y: v.cy }
         PathPercent { value: 1 }
         PathAttribute { name: "rot"; value: -62 }
@@ -81,7 +81,7 @@ PathView {
         z: PathView.zz ?? 0
         scale: (PathView.sc ?? 1) * (v.picking && centre ? 1.18 : 1)
         Behavior on scale { enabled: v.picking; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-        opacity: PathView.op ?? 1
+        opacity: Math.min(1, PathView.op ?? 1) // solid, fading only at the very edge
         transform: Rotation {
             origin.x: d.width / 2; origin.y: d.height / 2
             axis { x: 0; y: 1; z: 0 }
