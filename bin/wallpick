@@ -186,7 +186,7 @@ some() { [ ${#all[@]} -gt 0 ] || { echo "wallpick: nothing in ${o[folders]}" >&2
 
 case ${1:-} in
   "") ensure; call toggle "$(focused)" ;;
-  restore) some; [ -f "$cur" ] || cur=${all[-1]}; play "$cur" ;;
+  restore) some; [ -f "$cur" ] || cur=${all[0]}; play "$cur" ;;
   next) some; i=0; for n in "${!all[@]}"; do if [ "${all[$n]}" = "$cur" ]; then i=$((n + 1)); fi; done; play "${all[$((i % ${#all[@]}))]}" ;;
   random) some; play "${all[$((RANDOM % ${#all[@]}))]}" ;;
   off) if p=$(player); then retire "$p"; fi; rm -f "${run:?}/pid" "${run:?}/playing" "${state:?}/current"; call reread || true ;;
