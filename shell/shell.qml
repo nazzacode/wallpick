@@ -65,10 +65,12 @@ ShellRoot {
             shelf.focusOn(root.cur);
         } else if (moved && !root.open) shelf.focusOn(root.cur);
     }
-    Process { id: lister; command: [root.bin, "list"]; stdout: StdioCollector { onStreamFinished: root.parse(text) } }
+    Process { id: lister; command: [root.bin, "list"]; stdout: StdioCollector { onStreamFinished: root.parse(text) }
+        onExited: if (root.stale) { root.stale = false; Qt.callLater(root.read); } }
     Process { id: thumber; command: [root.bin, "thumbs"]; onExited: root.read() }
     Timer { id: again; interval: 700; repeat: true; running: thumber.running && root.open; onTriggered: root.read() } // cards fill in as thumbs land
-    function read() { if (!lister.running) lister.running = true; }
+    property bool stale: false // asked again while reading: read once more
+    function read() { if (lister.running) stale = true; else lister.running = true; }
 
     // ---- actions
     function show(name) {
