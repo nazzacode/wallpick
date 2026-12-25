@@ -1,6 +1,6 @@
 pragma Singleton
-// colours: ~/.config/wallpick/theme.json { "accent": "#…", "base", "fg", "fg2", "dim", "ui": font } → DankMaterialShell's
-// theme if installed → defaults. Files are followed live.
+// colours, font and sizes: ~/.config/wallpick/theme.json { "base", "fg", "fg2": "#…", "ui": font, "size": text px, "radius" } →
+// Yotland's sizes → DankMaterialShell's colours → defaults. Files are followed live. Controls are one ink, no accent colour.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -8,25 +8,30 @@ import Quickshell.Io
 Singleton {
     id: root
     property var own: ({})
-    property var c: ({})
-    readonly property color accent: own.accent ?? c.primary ?? "#42a5f5"
-    readonly property color base: own.base ?? c.surface_container ?? "#12151c"
-    readonly property color fg: own.fg ?? c.on_surface ?? "#eceef4"
-    readonly property color fg2: own.fg2 ?? c.on_surface_variant ?? "#c2c7d2"
-    readonly property color dim: own.dim ?? c.outline ?? "#8c93a3"
-    readonly property string ui: own.ui ?? "Inter"
+    property var desk: ({}) // Yotland
+    property var c: ({})    // DankMaterialShell
+    readonly property color base: own.base ?? c.surface_container ?? "#1d1d1f"
+    readonly property color fg: own.fg ?? c.on_surface ?? "#f2f2f5"
+    readonly property color fg2: own.fg2 ?? c.on_surface_variant ?? "#b4b4bb"
+    readonly property string ui: own.ui ?? desk.font ?? "Inter"
+    readonly property int size: own.size ?? desk.text ?? 15
+    readonly property int radius: own.radius ?? desk.radius ?? 8
+    readonly property real u: size / 15 // every other length grows with the text
+    function px(n) { return Math.round(n * u); }
+    function ink(a) { return Qt.rgba(fg.r, fg.g, fg.b, a); } // hover .05 · chosen .16 · on .88
 
     function parse(text, use) { try { use(JSON.parse(text)); } catch (e) { console.warn("wallpick: bad theme file", e); } }
-    FileView {
+    component File: FileView { watchChanges: true; printErrors: false; onFileChanged: reload() }
+    File {
         path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/wallpick/theme.json"
-        watchChanges: true; printErrors: false
-        onFileChanged: reload()
         onLoaded: root.parse(text(), j => root.own = j)
     }
-    FileView {
+    File {
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/yotland/design.json"
+        onLoaded: root.parse(text(), j => root.desk = j)
+    }
+    File {
         path: Quickshell.env("HOME") + "/.cache/DankMaterialShell/dms-colors.json"
-        watchChanges: true; printErrors: false
-        onFileChanged: reload()
         onLoaded: root.parse(text(), j => root.c = j.colors[j.mode] ?? j.colors.dark)
     }
 }

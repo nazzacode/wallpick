@@ -2,7 +2,7 @@
 
 A wallpaper picker for Wayland: pictures, videos and shaders on one shelf, one key away.
 
-![Browsing a cover-flow shelf of wallpapers, choosing a live aurora, then another shader](docs/demo.webp)
+![Browsing a shelf of wallpapers, choosing a live aurora, then another shader](docs/demo.webp)
 
 Works on compositors with layer-shell. Tested on Hyprland 0.56 and sway 1.12. GNOME has no layer-shell, so not there.
 
@@ -65,7 +65,7 @@ Everything is also a command: `wallpick help`.
 folders = ~/Pictures/Wallpapers:/mnt/photos/desktop
 ```
 
-Colours and font: `~/.config/wallpick/theme.json`, for example `{ "accent": "#ff8a65", "ui": "Cantarell" }`. With DankMaterialShell installed, its colours are used.
+Colours, font and size: `~/.config/wallpick/theme.json`, for example `{ "base": "#1d1d1f", "fg": "#f2f2f5", "ui": "Cantarell", "size": 14 }`. With DankMaterialShell installed, its colours are used.
 
 If another program already draws your wallpaper, turn that off, or set `layer = bottom` to draw above it.
 

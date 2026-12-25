@@ -1,7 +1,5 @@
-// cover-flow shelf: centre card faces you, neighbours turn away on Y like spines on a shelf, mirrored on the glass below.
-// PathView: flat runs either side of the centre carry rot/scale/z, so cards stack and slide through the middle.
-// Cheap per frame: thumbs are 960×600 jpgs (= card aspect, no sourceSize/crop), reflections are row slices of the
-// same texture (sourceClipRect: no clip → no stencil on rotated items, batches), sprite strips preload one card ahead.
+// one flat row of cards; the centre one is larger and plays. A PathView, so the row has no ends.
+// Cheap per frame: thumbs are 960×600 jpgs (= card aspect, no sourceSize or crop), sprite strips preload one card ahead.
 import QtQuick
 import Quickshell.Widgets
 
@@ -11,18 +9,20 @@ PathView {
     property bool picking: false // picked: centre card swells while the shelf fades
     signal chosen(var w)
 
-    readonly property real cardH: Math.min(height * 0.6, 370)
+    readonly property real cardH: height
     readonly property real cardW: cardH * 1.6
-    readonly property real cy: height * 0.44
-    readonly property real cardTop: y + cy - cardH / 2 // the pills hug the centre card
-    readonly property real cardBottom: y + cy + cardH / 2
+    readonly property real side: 0.68 // size of the cards beside it
+    readonly property real gap: Theme.px(14)
+    readonly property real step: cardW * side + gap // side card to side card
+    readonly property real first: cardW * (1 + side) / 2 + gap // centre to its neighbour
+    readonly property int slots: Math.max(3, pathItemCount)
 
     function focusOn(path) {
         const i = model.findIndex(w => w.path === path);
         positionViewAtIndex(Math.max(0, i), PathView.Center);
     }
 
-    pathItemCount: Math.min(count, 11)
+    pathItemCount: Math.min(count, 2 * Math.ceil((width / 2 - first) / step) + 3)
     preferredHighlightBegin: 0.5
     preferredHighlightEnd: 0.5
     highlightRangeMode: PathView.StrictlyEnforceRange
@@ -30,36 +30,22 @@ PathView {
     snapMode: PathView.SnapToItem
     movementDirection: PathView.Shortest
 
+    // left run · in to the centre · out · right run: a card moves one slot per step, growing on the way in
     path: Path {
-        startX: -v.cardW * 0.2; startY: v.cy
-        PathAttribute { name: "rot"; value: 62 }
-        PathAttribute { name: "sc"; value: 0.74 }
-        PathAttribute { name: "zz"; value: 0 }
-        PathAttribute { name: "op"; value: 0 }
-        PathLine { x: v.width * 0.5 - v.cardW * 0.57; y: v.cy }
-        PathPercent { value: 0.44 }
-        PathAttribute { name: "rot"; value: 62 }
-        PathAttribute { name: "sc"; value: 0.74 }
-        PathAttribute { name: "zz"; value: 50 }
-        PathAttribute { name: "op"; value: 5 }
-        PathLine { x: v.width * 0.5; y: v.cy }
+        startX: v.width / 2 - v.first - (v.slots / 2 - 1) * v.step; startY: v.height / 2
+        PathAttribute { name: "sc"; value: v.side }
+        PathLine { x: v.width / 2 - v.first; y: v.height / 2 }
+        PathPercent { value: 0.5 - 1 / v.slots }
+        PathAttribute { name: "sc"; value: v.side }
+        PathLine { x: v.width / 2; y: v.height / 2 }
         PathPercent { value: 0.5 }
-        PathAttribute { name: "rot"; value: 0 }
         PathAttribute { name: "sc"; value: 1 }
-        PathAttribute { name: "zz"; value: 100 }
-        PathAttribute { name: "op"; value: 5 }
-        PathLine { x: v.width * 0.5 + v.cardW * 0.57; y: v.cy }
-        PathPercent { value: 0.56 }
-        PathAttribute { name: "rot"; value: -62 }
-        PathAttribute { name: "sc"; value: 0.74 }
-        PathAttribute { name: "zz"; value: 50 }
-        PathAttribute { name: "op"; value: 5 }
-        PathLine { x: v.width + v.cardW * 0.2; y: v.cy }
+        PathLine { x: v.width / 2 + v.first; y: v.height / 2 }
+        PathPercent { value: 0.5 + 1 / v.slots }
+        PathAttribute { name: "sc"; value: v.side }
+        PathLine { x: v.width / 2 + v.first + (v.slots / 2 - 1) * v.step; y: v.height / 2 }
         PathPercent { value: 1 }
-        PathAttribute { name: "rot"; value: -62 }
-        PathAttribute { name: "sc"; value: 0.74 }
-        PathAttribute { name: "zz"; value: 0 }
-        PathAttribute { name: "op"; value: 0 }
+        PathAttribute { name: "sc"; value: v.side }
     }
 
     WheelHandler { // wheel / touchpad: one card per notch
@@ -78,20 +64,13 @@ PathView {
         readonly property bool centre: PathView.isCurrentItem
         readonly property bool near: Math.abs(index - v.currentIndex) <= 1 || Math.abs(index - v.currentIndex) === v.count - 1
         width: v.cardW; height: v.cardH
-        z: PathView.zz ?? 0
-        scale: (PathView.sc ?? 1) * (v.picking && centre ? 1.18 : 1)
+        scale: (PathView.sc ?? 1) * (v.picking && centre ? 1.12 : 1)
         Behavior on scale { enabled: v.picking; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-        opacity: Math.min(1, PathView.op ?? 1) // solid, fading only at the very edge
-        transform: Rotation {
-            origin.x: d.width / 2; origin.y: d.height / 2
-            axis { x: 0; y: 1; z: 0 }
-            angle: d.PathView.rot ?? 0
-        }
 
         ClippingRectangle {
             id: face
             anchors.fill: parent
-            radius: 12
+            radius: Theme.radius / d.scale
             color: Qt.rgba(0, 0, 0, 0.25)
             Image {
                 id: img
@@ -131,51 +110,20 @@ PathView {
                 onRunningChanged: if (!running) done = false
                 onTriggered: done = true
             }
-            Rectangle { // side cards dim as they turn away
-                anchors.fill: parent
-                color: "black"
-                opacity: d.centre ? 0 : 0.28
-                Behavior on opacity { NumberAnimation { duration: 200 } }
-            }
         }
-        Rectangle { // rim: white hairline, brighter on the centre card
+        Rectangle { // rim
             anchors.fill: parent
-            radius: 12
+            radius: face.radius
             color: "transparent"
             border.width: d.centre ? 2 : 1
-            border.color: Qt.rgba(1, 1, 1, d.centre ? 0.55 : 0.14)
+            border.color: Qt.rgba(1, 1, 1, d.centre ? 0.8 : 0.14)
         }
         Badge { // live / current marks, top-left
-            x: 10; y: 10
+            x: Theme.px(8); y: Theme.px(8)
+            scale: 1 / d.scale; transformOrigin: Item.TopLeft // same size on every card
             visible: d.modelData.kind !== "still" || d.modelData.path === v.cur
             live: d.modelData.kind !== "still"
             current: d.modelData.path === v.cur
-        }
-
-        // reflection: flipped thumb fading out on the glass below, as row slices of falling opacity.
-        // Slice i shows source rows just above the bottom edge, mirrored (no mask shader: MultiEffect gave a flat slab).
-        Item {
-            id: refl
-            readonly property int n: 16
-            readonly property int sh: Math.round(d.height * 0.3 / n) // whole pixels: overlapping slices showed as bright seams
-            readonly property real rows: img.implicitHeight * 0.3 / n // source rows per slice
-            y: d.height + 4
-            width: d.width; height: sh * n
-            visible: img.status === Image.Ready
-            Repeater {
-                model: refl.visible ? refl.n : 0
-                Image {
-                    required property int index
-                    y: index * refl.sh
-                    width: refl.width; height: refl.sh
-                    asynchronous: true
-                    source: img.source
-                    sourceClipRect: Qt.rect(0, img.implicitHeight - (index + 1) * refl.rows, img.implicitWidth, refl.rows)
-                    fillMode: Image.Stretch
-                    mirrorVertically: true
-                    opacity: 0.3 * Math.pow(1 - index / refl.n, 1.6)
-                }
-            }
         }
 
         MouseArea {

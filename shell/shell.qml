@@ -167,68 +167,64 @@ ShellRoot {
             Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-            component Pill: Glass { tint: 0.86; radius: height / 2; height: 42; anchors.horizontalCenter: parent?.horizontalCenter; MouseArea { anchors.fill: parent } }
-
             Shelf {
                 id: shelf
                 width: parent.width
-                height: Math.min(parent.height * 0.56, 640)
-                anchors.centerIn: parent
+                height: Math.round(Math.min(parent.height * 0.32, parent.width * 0.24))
+                y: Math.round((parent.height - height - Theme.px(18) - card.height) / 2)
                 model: root.shown
                 cur: root.cur
                 picking: root.picking
                 onChosen: w => root.pick(w)
             }
-            Pill {
-                y: shelf.cardTop - height - 18
-                width: kinds.width + 8
-                Segmented {
-                    id: kinds
-                    anchors.centerIn: parent
-                    color: "transparent"; border.width: 0
-                    options: root.filters
-                    value: root.filter
-                    counts: root.filters.map(f => f[0] === "all" ? root.walls.length : root.walls.filter(w => w.kind === f[0]).length)
-                    onPicked: v => root.setFilter(v)
-                }
-            }
-            Pill { // name of the centre card
-                id: name
+            Glass { // everything else in one card: what is shown and its name, then how it plays
+                id: card
                 readonly property var w: root.shown[shelf.currentIndex]
-                y: shelf.cardBottom + 18
-                height: 36
-                width: nameRow.width + 32
-                Row {
-                    id: nameRow
-                    anchors.centerIn: parent
-                    spacing: 10
-                    Text {
-                        id: label
-                        text: root.searching ? "/ " + root.query + "▏" + (root.shown.length ? "" : "  nothing found")
-                            : name.w?.title ?? (root.walls.length ? "None of this kind yet" : "No wallpapers yet. Put some in ~/Pictures/Wallpapers")
-                        font { family: Theme.ui; pixelSize: 15; weight: Font.DemiBold }
-                        color: Theme.fg
+                readonly property int pad: Theme.px(10)
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: shelf.y + shelf.height + Theme.px(18)
+                width: panel.width + 2 * pad
+                height: rows.height + 2 * pad
+                MouseArea { anchors.fill: parent }
+                Column {
+                    id: rows
+                    x: card.pad; y: card.pad
+                    spacing: card.pad
+                    Item {
+                        width: panel.width; height: kinds.height
+                        Segmented {
+                            id: kinds
+                            options: root.filters
+                            value: root.filter
+                            counts: root.filters.map(f => f[0] === "all" ? root.walls.length : root.walls.filter(w => w.kind === f[0]).length)
+                            onPicked: v => root.setFilter(v)
+                        }
+                        Row { // the centre card, or the search
+                            anchors { right: parent.right; rightMargin: Theme.px(4); verticalCenter: parent.verticalCenter }
+                            spacing: Theme.px(8)
+                            Label {
+                                id: label
+                                text: root.searching ? "/ " + root.query + "▏" + (root.shown.length ? "" : "  nothing found")
+                                    : card.w?.title ?? (root.walls.length ? "None of this kind yet" : "Nothing in ~/Pictures/Wallpapers yet")
+                                font.weight: Font.Medium
+                            }
+                            Label {
+                                anchors.baseline: label.baseline
+                                visible: !root.searching && text !== ""
+                                soft: true
+                                text: !card.w ? "" : card.w.path !== root.cur ? ({ video: "video", shader: "shader", still: "still" })[card.w.kind]
+                                    : "on screen" + (card.w.kind === "still" ? "" : ({ frozen: ", frozen", battery: ", paused on battery", covered: ", paused while covered" })[root.reason] ?? "")
+                            }
+                        }
                     }
-                    Text {
-                        anchors.baseline: label.baseline
-                        visible: !root.searching && text !== ""
-                        text: !name.w ? "" : name.w.path !== root.cur ? ({ video: "video", shader: "shader", still: "still" })[name.w.kind]
-                            : "on screen" + (name.w.kind === "still" ? "" : ({ frozen: ", frozen", battery: ", paused on battery", covered: ", paused while covered" })[root.reason] ?? "")
-                        font { family: Theme.ui; pixelSize: 13 }
-                        color: Theme.fg2
+                    Rectangle { width: panel.width; height: 1; color: Theme.ink(0.08) }
+                    Settings {
+                        id: panel
+                        moves: root.curKind !== "" && root.curKind !== "still"
+                        speed: root.speed; frozen: root.frozen; battery: root.battery; covered: root.covered
+                        onRate: v => root.setSpeed(v)
+                        onFlip: key => root.flip(key)
                     }
-                }
-            }
-            Pill {
-                y: name.y + name.height + 12
-                width: panel.width + 8
-                Settings {
-                    id: panel
-                    anchors.centerIn: parent
-                    moves: root.curKind !== "" && root.curKind !== "still"
-                    speed: root.speed; frozen: root.frozen; battery: root.battery; covered: root.covered
-                    onRate: v => root.setSpeed(v)
-                    onFlip: key => root.flip(key)
                 }
             }
         }

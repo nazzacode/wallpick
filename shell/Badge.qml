@@ -1,29 +1,18 @@
-// small frosted pill on a card: "● Live" (moving) and/or "Current" 
+// mark on a card: "Live" (it moves) and/or "On screen"
 import QtQuick
 
 Rectangle {
     id: b
     property bool live: false
     property bool current: false
-    width: row.width + 16; height: 22
-    radius: height / 2
-    color: Qt.rgba(0, 0, 0, 0.42)
-    border.width: 1
-    border.color: Qt.rgba(1, 1, 1, 0.16)
-    Row {
-        id: row
+    width: t.width + Theme.px(12); height: Theme.px(20)
+    radius: Math.max(2, Theme.radius - 3)
+    color: Qt.rgba(0, 0, 0, 0.5)
+    Label {
+        id: t
         anchors.centerIn: parent
-        spacing: 6
-        Rectangle {
-            visible: b.live
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6; height: 6; radius: 3
-            color: "#ff6b5e"
-        }
-        Text {
-            text: [b.live ? "Live" : "", b.current ? "Current" : ""].filter(s => s).join("  ·  ")
-            font { family: Theme.ui; pixelSize: 11; weight: Font.DemiBold }
-            color: "white"
-        }
+        text: [b.live ? "Live" : "", b.current ? "On screen" : ""].filter(s => s).join("  ·  ")
+        font { pixelSize: Theme.px(12); weight: Font.Medium }
+        color: "white"
     }
 }
