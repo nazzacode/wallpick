@@ -38,8 +38,8 @@ scan() {
   local d dirs; IFS=: read -ra dirs <<< "${o[folders]}"
   for d in "${dirs[@]}"; do
     d=${d/#\~/$HOME}
-    if [ -d "$d" ]; then find -L "$d" -maxdepth 3 -type f -not -path '*/.*' \
-      \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.glsl' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) | sort; fi
+    if [ -d "$d" ]; then find -L "$d" -mindepth 1 -maxdepth 3 -name '.*' -prune -o -type f \
+      \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.glsl' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -print | sort; fi
   done
   if [ "${o[bundled]}" = 1 ]; then find "$here/shaders" -name '*.glsl' | sort; fi
 }

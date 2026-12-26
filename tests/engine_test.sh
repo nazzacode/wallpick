@@ -32,6 +32,9 @@ cp "$W/pic.jpg" "$W/more/pic.jpg"; cp "$repo/shaders/tide.glsl" "$W/heavy.glsl";
 ok "finds files, subfolders and bundled shaders" "$("$w" list | tail -n +2 | cut -f1 | sort | uniq -c | tr -s ' \n' ' ')" " 4 shader 2 still 1 video "
 echo 'folders = ~/Pictures/Wallpapers/more   # only these' > "$HOME/.config/wallpick/config"; echo 'bundled = 0' >> "$HOME/.config/wallpick/config"
 ok "config: folder with ~ and a comment" "$("$w" list | tail -n +2 | cut -f2)" "$W/more/pic.jpg"
+h=$HOME/.local/share/wallpapers; mkdir -p "$h/.trash"; cp "$W/pic.jpg" "$h/in.jpg"; cp "$W/pic.jpg" "$h/.trash/out.jpg"; cp "$W/pic.jpg" "$h/._pic.jpg"
+echo 'folders = ~/.local/share/wallpapers' > "$HOME/.config/wallpick/config"; echo 'bundled = 0' >> "$HOME/.config/wallpick/config"
+ok "a folder under a hidden one counts, hidden things inside it don't" "$("$w" list | tail -n +2 | cut -f2)" "$h/in.jpg"
 rm "$HOME/.config/wallpick/config"
 
 "$w" thumbs
